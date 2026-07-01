@@ -1,0 +1,72 @@
+({
+  request: {
+    url: "{{baseUrl}}/usage",
+    method: "GET",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer{{apiKey}}",
+      "User-Agent": "cc-switch/1.0"
+    },
+  },
+
+  extractor: function (response) {
+    const data = response && (response.data || response);
+
+    if (!data) {
+      throw new Error("无法读取 API Key 用量信息");
+    }
+
+    let planName = data.planName || "API Key";
+    let remaining = 0;
+    let used = 0;
+    let total = 0;
+
+    // 额度限制模式
+    if (data.mode === "quota_limited" && data.quota) {
+      remaining = Number(data.quota.remaining ?? 0);
+      used = Number(data.quota.used ?? 0);
+      total = Number(data.quota.limit ?? remaining + used);
+      planName = data.planName || "限额 Key";
+    }
+    // 套餐 / 钱包模式
+    else {
+      remaining = Number(data.remaining ?? data.balance ?? 0);
+
+      if (data.subscription) {
+        const sub = data.subscription;
+
+        total = Number(
+          sub.monthly_limit_usd ??
+          sub.weekly_limit_usd ??
+          sub.daily_limit_usd ??
+          0
+        );
+
+        used = Number(
+          sub.monthly_usage_usd ??
+          sub.weekly_usage_usd ??
+          sub.daily_usage_usd ??
+          0
+        );
+
+        if (!remaining && total) {
+          remaining = Math.max(total - used, 0);
+        }
+
+        planName = data.planName || sub.group_name || sub.name || "当前套餐";
+      } else {
+        const usage = data.usage && data.usage.total;
+        used = Number(usage?.actual_cost ?? usage?.cost ?? 0);
+        total = remaining + used;
+      }
+    }
+
+    return {
+      planName: planName,
+      remaining: remaining,
+      used: used,
+      total: total > 0 ? total : remaining,
+      unit: "USD",
+    };
+  }
+})
